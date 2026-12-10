@@ -1,0 +1,42 @@
+name: Content
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: content-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate repository content
+        run: |
+          set -eu
+          for doc in README.md README.zh.md; do
+            test -s "$doc"
+          done
+          for entry in skills/*/SKILL.md; do
+            test -s "$entry"
+            skill=$(basename "$(dirname "$entry")")
+            awk -v skill="$skill" '
+              NR == 1 { if ($0 != "---") exit 1; next }
+              $0 == "---" { closed = 1; exit }
+              $0 == "name: " skill { named = 1 }
+              /^description: [^[:space:]]/ { described = 1 }
+              END { if (!closed || !named || !described) exit 1 }
+            ' "$entry"
+            for doc in README.md README.zh.md; do
+              grep -Fq "($entry)" "$doc"
+            done
+          done
